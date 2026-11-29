@@ -24,12 +24,12 @@ BENCH=$CMSSW_BASE/src/EventFilter/Phase2PixelRawToDigi/test/Phase2ITUnpackBench.
 command -v nvidia-smi > /dev/null || { echo "nvidia-smi not found"; exit 1; }
 case ${RUNS-1} in '' | *[!0-9]* | 0) echo "RUNS must be a positive number"; exit 1 ;; esac
 case ${PARALLEL:-0} in 0 | 1) ;; *) echo "PARALLEL must be 0 or 1"; exit 1 ;; esac
-THREADS=${THREADS:-8}
+THREADS=$(echo ${THREADS:-8})
 EV=${EVENTS:-20000}
 for v in $THREADS $EV; do
   case $v in *[!0-9]* | 0*) echo "THREADS and EVENTS must be positive numbers, e.g. THREADS=\"1 8\""; exit 1 ;; esac
 done
-[ -n "${THREADS// /}" ] || { echo "THREADS must be positive numbers, e.g. THREADS=\"1 8\""; exit 1; }
+[ -n "$THREADS" ] || { echo "THREADS must be positive numbers, e.g. THREADS=\"1 8\""; exit 1; }
 NAMES=${*:-L4 L40}
 declare -A UUID
 for n in $NAMES; do
@@ -66,8 +66,9 @@ if [ -z "${BENCHGPUS_DIR:-}" ]; then
       { echo "the input is read over xrootd and the proxy has under 2 hours left: voms-proxy-init --voms cms"; exit 1; }
     inputs=$(yes - | head -n ${RUNS:-1})
   fi
-  # checks the benchmark's options and gets patatrack-scripts once, so that jobs at the same time don't check it out
-  "$BENCH" clone || exit 1
+  # checks the benchmark's options, which take one number of threads, and gets patatrack-scripts once, so that jobs at
+  # the same time don't check it out
+  THREADS=${THREADS%% *} "$BENCH" clone || exit 1
   export PATATRACK=${PATATRACK:-$CMSSW_BASE/patatrack-scripts}
   export BENCHGPUS_DIR=$PWD/benchgpus_$(date +%Y%m%d_%H%M%S)
   mkdir -p "$BENCHGPUS_DIR" && echo "$inputs" > "$BENCHGPUS_DIR/rounds.txt" || exit 1
