@@ -14,6 +14,7 @@
 #include "CondFormats/SiPhase2TrackerObjects/interface/TrackerDetToDTCELinkCablingMap.h"
 #include "DataFormats/Common/interface/Handle.h"
 #include "DataFormats/FEDRawData/interface/RawDataBuffer.h"
+#include "DQM/SiTrackerPhase2/interface/TrackerPhase2DQMUtil.h"
 #include "DQMServices/Core/interface/DQMEDAnalyzer.h"
 #include "DQMServices/Core/interface/DQMStore.h"
 #include "DQMServices/Core/interface/MonitorElement.h"
@@ -28,6 +29,18 @@
 #include "FWCore/Utilities/interface/InputTag.h"
 #include "FWCore/Utilities/interface/TransitionAction.h"
 
+namespace {
+  // Books the PSet's histogram for one label: name '<name>_<label>', the label goes into the title's {}
+  dqm::reco::MonitorElement* book1DPerLabel(const edm::ParameterSet& hpars,
+                                            dqm::reco::DQMStore::IBooker& ibooker,
+                                            const std::string& label) {
+    edm::ParameterSet ps;
+    ps.copyForModify(hpars);
+    ps.addParameter<std::string>("name", hpars.getParameter<std::string>("name") + "_" + label);
+    return phase2tkutil::book1DFromPSet(ps, ibooker, label);
+  }
+}  // namespace
+
 class Phase2ITValidateSLink : public DQMEDAnalyzer {
 public:
   explicit Phase2ITValidateSLink(const edm::ParameterSet& iConfig);
@@ -38,14 +51,14 @@ public:
   static void fillDescriptions(edm::ConfigurationDescriptions& descriptions);
 
 private:
-  void bookDTCHistos(DQMStore::IBooker& ibooker);
+  void bookDTCHistos(DQMStore::IBooker& ibooker, double occMin, double occMax);
 
+  const edm::ParameterSet config_;
   const edm::EDGetTokenT<RawDataBuffer> rawDataToken_;
   const edm::ESGetToken<TrackerDetToDTCELinkCablingMap, TrackerDetToDTCELinkCablingMapRcd> cablingMapToken_;
 
   const double trigger_rate_;
   const double slink_bandwidth_;
-  const double dataSizeMax_;  // upper edge of the per-DTC data size axis [kb]
   const std::string folder_;
 
   const TrackerDetToDTCELinkCablingMap* cablingMap_ = nullptr;
@@ -74,13 +87,13 @@ private:
 };
 
 Phase2ITValidateSLink::Phase2ITValidateSLink(const edm::ParameterSet& iConfig)
-    : rawDataToken_(consumes<RawDataBuffer>(iConfig.getParameter<edm::InputTag>("src"))),
+    : config_(iConfig),
+      rawDataToken_(consumes<RawDataBuffer>(iConfig.getParameter<edm::InputTag>("src"))),
       cablingMapToken_(esConsumes<TrackerDetToDTCELinkCablingMap,
                                   TrackerDetToDTCELinkCablingMapRcd,
                                   edm::TransitionAction::BeginRun>()),
       trigger_rate_(iConfig.getUntrackedParameter<double>("trigger_rate", 750.0e3)),
       slink_bandwidth_(iConfig.getUntrackedParameter<double>("slink_bandwidth", 25.0e9)),
-      dataSizeMax_(iConfig.getUntrackedParameter<double>("dataSizeMax", 800.)),
       folder_(iConfig.getUntrackedParameter<std::string>("folder", "InnerTrackerV/SLink")) {
   edm::LogInfo("Phase2ITValidateSLink") << ">>> Construct Phase2ITValidateSLink";
 }
@@ -100,10 +113,14 @@ void Phase2ITValidateSLink::bookHistograms(DQMStore::IBooker& ibooker, edm::Run 
 
   me_nEvents_ = ibooker.book1D("nEvents", "Processed events;;Events", 1, 0., 1.);
 
-  me_slinkOccupancy_ =
-      ibooker.book1D("slinkOccupancy", "Full Spectrum SLink Occupancy;Occupancy;Per-event SLink entries", 80, 0., 1.6);
+  // the occupancy axis of every ME follows the slinkOccupancy PSet
+  const edm::ParameterSet occPSet = config_.getParameter<edm::ParameterSet>("slinkOccupancy");
+  const int occBins = occPSet.getParameter<int32_t>("NxBins");
+  const double occMin = occPSet.getParameter<double>("xmin");
+  const double occMax = occPSet.getParameter<double>("xmax");
+  me_slinkOccupancy_ = phase2tkutil::book1DFromPSet(occPSet, ibooker);
 
-  bookDTCHistos(ibooker);
+  bookDTCHistos(ibooker, occMin, occMax);
 
   // Cross-DTC overview: 1 bin per DTC, <occupancy> with across-event RMS error bars
   me_slinkOccupancyByDTC_ = ibooker.bookProfile("slinkOccupancyByDTC",
@@ -111,10 +128,10 @@ void Phase2ITValidateSLink::bookHistograms(DQMStore::IBooker& ibooker, edm::Run 
                                                 nDTCs_,
                                                 -0.5,
                                                 nDTCs_ - 0.5,
-                                                0.,
-                                                1.6);
+                                                occMin,
+                                                occMax);
   me_slinkOccupancyByDTC_->getTH1()->SetMinimum(0);
-  me_slinkOccupancyByDTC_->getTH1()->SetMaximum(1.6);
+  me_slinkOccupancyByDTC_->getTH1()->SetMaximum(occMax);
 
   me_slinkOccupancyMap_ = ibooker.bookProfile2D("slinkOccupancyMap",
                                                 "Mean SLink Occupancy;DTC;SLink Index;<Occupancy>",
@@ -124,15 +141,21 @@ void Phase2ITValidateSLink::bookHistograms(DQMStore::IBooker& ibooker, edm::Run 
                                                 nslinksPerDTC_,
                                                 -0.5,
                                                 nslinksPerDTC_ - 0.5,
-                                                0.,
-                                                1.6);
+                                                occMin,
+                                                occMax);
   me_slinkOccupancyMap_->getTH1()->SetStats(false);
   me_slinkOccupancyMap_->getTH1()->SetMinimum(0);
-  me_slinkOccupancyMap_->getTH1()->SetMaximum(1.6);
+  me_slinkOccupancyMap_->getTH1()->SetMaximum(occMax);
   me_slinkOccupancyMap_->getTH1()->SetOption("COLZ");
 
-  me_slinkOccupancyVsDTC_ = ibooker.book2D(
-      "slinkOccupancyVsDTC", "Full Spectrum SLink Occupancy;DTC;Occupancy", nDTCs_, -0.5, nDTCs_ - 0.5, 80, 0., 1.6);
+  me_slinkOccupancyVsDTC_ = ibooker.book2D("slinkOccupancyVsDTC",
+                                           "Full Spectrum SLink Occupancy;DTC;Occupancy",
+                                           nDTCs_,
+                                           -0.5,
+                                           nDTCs_ - 0.5,
+                                           occBins,
+                                           occMin,
+                                           occMax);
   me_slinkOccupancyVsDTC_->getTH1()->SetStats(false);
   me_slinkOccupancyVsDTC_->getTH1()->SetOption("COLZ");
 
@@ -144,37 +167,28 @@ void Phase2ITValidateSLink::bookHistograms(DQMStore::IBooker& ibooker, edm::Run 
   }
 }
 
-void Phase2ITValidateSLink::bookDTCHistos(DQMStore::IBooker& ibooker) {
+void Phase2ITValidateSLink::bookDTCHistos(DQMStore::IBooker& ibooker, double occMin, double occMax) {
+  const edm::ParameterSet spectrumPSet = config_.getParameter<edm::ParameterSet>("slinkSpectrumOccupancyPerDTC");
+  const edm::ParameterSet dataSizePSet = config_.getParameter<edm::ParameterSet>("dataSizePerDTC");
   mes_slinkOccupancyPerDTC_.assign(nDTCs_, nullptr);
   mes_slinkSpectrumOccupancyPerDTC_.assign(nDTCs_, nullptr);
   mes_dataSizePerDTC_.assign(nDTCs_, nullptr);
 
   for (int i = 0; i < nDTCs_; ++i) {
-    mes_slinkOccupancyPerDTC_[i] = ibooker.bookProfile(
-        ("slinkOccupancyPerDTC_" + std::to_string(dtcIds_[i])).c_str(),
-        ("Mean SLink Occupancy, DTC " + std::to_string(dtcIds_[i]) + ";SLink Index;<Occupancy>").c_str(),
-        nslinksPerDTC_,
-        -0.5,
-        nslinksPerDTC_ - 0.5,
-        0.,
-        1.6);
+    const std::string dtc = std::to_string(dtcIds_[i]);
+    mes_slinkOccupancyPerDTC_[i] =
+        ibooker.bookProfile(("slinkOccupancyPerDTC_" + dtc).c_str(),
+                            ("Mean SLink Occupancy, DTC " + dtc + ";SLink Index;<Occupancy>").c_str(),
+                            nslinksPerDTC_,
+                            -0.5,
+                            nslinksPerDTC_ - 0.5,
+                            occMin,
+                            occMax);
     mes_slinkOccupancyPerDTC_[i]->getTH1()->SetMinimum(0);
-    mes_slinkOccupancyPerDTC_[i]->getTH1()->SetMaximum(1.6);
+    mes_slinkOccupancyPerDTC_[i]->getTH1()->SetMaximum(occMax);
 
-    mes_slinkSpectrumOccupancyPerDTC_[i] = ibooker.book1D(
-        ("slinkSpectrumOccupancyPerDTC_" + std::to_string(dtcIds_[i])).c_str(),
-        ("Full Spectrum SLink Occupancy, DTC " + std::to_string(dtcIds_[i]) + ";Occupancy;Per-event SLink entries")
-            .c_str(),
-        80,
-        0.,
-        1.6);
-
-    mes_dataSizePerDTC_[i] =
-        ibooker.book1D(("dataSizePerDTC_" + std::to_string(dtcIds_[i])).c_str(),
-                       ("Data Size per Event, DTC " + std::to_string(dtcIds_[i]) + ";data size [kb];Events").c_str(),
-                       100,
-                       0.,
-                       dataSizeMax_);
+    mes_slinkSpectrumOccupancyPerDTC_[i] = book1DPerLabel(spectrumPSet, ibooker, dtc);
+    mes_dataSizePerDTC_[i] = book1DPerLabel(dataSizePSet, ibooker, dtc);
   }
 }
 
@@ -201,9 +215,11 @@ void Phase2ITValidateSLink::analyze(const edm::Event& iEvent, const edm::EventSe
     const double fragBits = static_cast<double>(raw->fragmentData(it).size()) * 8.0;
     const double occupancy = (fragBits * trigger_rate_) / slink_bandwidth_;
 
-    me_slinkOccupancy_->Fill(occupancy);
+    if (me_slinkOccupancy_)
+      me_slinkOccupancy_->Fill(occupancy);
     mes_slinkOccupancyPerDTC_[dtcIdx]->Fill(slinkId, occupancy);
-    mes_slinkSpectrumOccupancyPerDTC_[dtcIdx]->Fill(occupancy);
+    if (auto* me = mes_slinkSpectrumOccupancyPerDTC_[dtcIdx])
+      me->Fill(occupancy);
     me_slinkOccupancyByDTC_->Fill(dtcIdx, occupancy);
     me_slinkOccupancyMap_->Fill(dtcIdx, slinkId, occupancy);
     me_slinkOccupancyVsDTC_->Fill(dtcIdx, occupancy);
@@ -211,7 +227,7 @@ void Phase2ITValidateSLink::analyze(const edm::Event& iEvent, const edm::EventSe
   }
 
   for (int i = 0; i < nDTCs_; ++i) {
-    if (dtcBits[i] > 0.)
+    if (dtcBits[i] > 0. && mes_dataSizePerDTC_[i] != nullptr)
       mes_dataSizePerDTC_[i]->Fill(dtcBits[i] / 1000.);  // bits -> kb
   }
 }
@@ -221,8 +237,34 @@ void Phase2ITValidateSLink::fillDescriptions(edm::ConfigurationDescriptions& des
   desc.add<edm::InputTag>("src", edm::InputTag("BitStreamToRawProducer"));
   desc.addUntracked<double>("trigger_rate", 750.0e3);
   desc.addUntracked<double>("slink_bandwidth", 25.0e9);
-  desc.addUntracked<double>("dataSizeMax", 800.);
   desc.addUntracked<std::string>("folder", "InnerTrackerV/SLink");
+  phase2tkutil::add1DDesc(desc,
+                          "slinkOccupancy",
+                          "slinkOccupancy",
+                          "Full Spectrum SLink Occupancy",
+                          "Occupancy",
+                          "Per-event SLink entries",
+                          80,
+                          0.,
+                          1.6);
+  phase2tkutil::add1DDesc(desc,
+                          "slinkSpectrumOccupancyPerDTC",
+                          "slinkSpectrumOccupancyPerDTC",
+                          "Full Spectrum SLink Occupancy, DTC {}",
+                          "Occupancy",
+                          "Per-event SLink entries",
+                          80,
+                          0.,
+                          1.6);
+  phase2tkutil::add1DDesc(desc,
+                          "dataSizePerDTC",
+                          "dataSizePerDTC",
+                          "Data Size per Event, DTC {}",
+                          "data size [kb]",
+                          "Events",
+                          100,
+                          0.,
+                          800.);
   descriptions.add("Phase2ITValidateSLink", desc);
 }
 

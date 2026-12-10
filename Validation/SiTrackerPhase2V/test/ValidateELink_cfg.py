@@ -67,7 +67,7 @@ process.PixelToBitStreamProducer = cms.EDProducer('PixelToBitStreamProducer',
     siPixelDigi=cms.InputTag('simSiPixelDigis', 'Pixel'),
 )
 if options.dropTot:
-    process.PixelToBitStreamProducer.dropTot = cms.untracked.bool(True)
+    process.PixelToBitStreamProducer.dropTot = cms.bool(True)
 process.BitStreamToAuroraProducer = cms.EDProducer('BitStreamToAuroraProducer',
     Phase2ITChipBitStream=cms.InputTag('PixelToBitStreamProducer'),
     eventsPerStream=cms.uint32(options.eventsPerStream),

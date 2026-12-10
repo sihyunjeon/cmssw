@@ -18,6 +18,7 @@
 #include "DataFormats/Common/interface/DetSetVectorNew.h"
 #include "DataFormats/Common/interface/Handle.h"
 #include "DataFormats/Phase2TrackerDigi/interface/Phase2ITAuroraBitStream.h"
+#include "DQM/SiTrackerPhase2/interface/TrackerPhase2DQMUtil.h"
 #include "DQMServices/Core/interface/DQMEDAnalyzer.h"
 #include "DQMServices/Core/interface/DQMStore.h"
 #include "DQMServices/Core/interface/MonitorElement.h"
@@ -33,6 +34,18 @@
 #include "FWCore/Utilities/interface/InputTag.h"
 #include "FWCore/Utilities/interface/TransitionAction.h"
 
+namespace {
+  // Books the PSet's histogram for one label: name '<name>_<label>', the label goes into the title's {}
+  dqm::reco::MonitorElement* book1DPerLabel(const edm::ParameterSet& hpars,
+                                            dqm::reco::DQMStore::IBooker& ibooker,
+                                            const std::string& label) {
+    edm::ParameterSet ps;
+    ps.copyForModify(hpars);
+    ps.addParameter<std::string>("name", hpars.getParameter<std::string>("name") + "_" + label);
+    return phase2tkutil::book1DFromPSet(ps, ibooker, label);
+  }
+}  // namespace
+
 class Phase2ITValidateELink : public DQMEDAnalyzer {
 public:
   explicit Phase2ITValidateELink(const edm::ParameterSet& iConfig);
@@ -47,6 +60,7 @@ private:
   void bookSubTypeHistos(DQMStore::IBooker& ibooker);
   static int sectionIndexOf(int section, int layer, int ring);
 
+  const edm::ParameterSet config_;
   const edm::EDGetTokenT<edmNew::DetSetVector<Phase2ITAuroraBitStream>> auroraToken_;
   const edm::ESGetToken<TrackerDetToDTCELinkCablingMap, TrackerDetToDTCELinkCablingMapRcd> cablingMapToken_;
 
@@ -103,7 +117,8 @@ private:
 };
 
 Phase2ITValidateELink::Phase2ITValidateELink(const edm::ParameterSet& iConfig)
-    : auroraToken_(consumes<edmNew::DetSetVector<Phase2ITAuroraBitStream>>(
+    : config_(iConfig),
+      auroraToken_(consumes<edmNew::DetSetVector<Phase2ITAuroraBitStream>>(
           iConfig.getParameter<edm::InputTag>("auroraBitStream"))),
       cablingMapToken_(esConsumes<TrackerDetToDTCELinkCablingMap,
                                   TrackerDetToDTCELinkCablingMapRcd,
@@ -196,8 +211,12 @@ void Phase2ITValidateELink::bookHistograms(DQMStore::IBooker& ibooker, edm::Run 
 
   me_nStreamGroups_ = ibooker.book1D("nStreamGroups", "Processed NE stream groups;;Stream groups", 1, 0., 1.);
 
-  me_elinkOccupancy_ = ibooker.book1D(
-      "eLinkOccupancy", "Full Spectrum ELink Occupancy;Occupancy;ELink entries per stream group", 80, 0., 1.6);
+  // the occupancy axis of every ME follows the eLinkOccupancy PSet
+  const edm::ParameterSet occPSet = config_.getParameter<edm::ParameterSet>("eLinkOccupancy");
+  const int occBins = occPSet.getParameter<int32_t>("NxBins");
+  const double occMin = occPSet.getParameter<double>("xmin");
+  const double occMax = occPSet.getParameter<double>("xmax");
+  me_elinkOccupancy_ = phase2tkutil::book1DFromPSet(occPSet, ibooker);
 
   bookSectionHistos(ibooker);
   bookSubTypeHistos(ibooker);
@@ -244,7 +263,7 @@ void Phase2ITValidateELink::bookHistograms(DQMStore::IBooker& ibooker, edm::Run 
                                                     0.,
                                                     0.);
   me_elinkOccupancyBySection_->getTH1()->SetMinimum(0);
-  me_elinkOccupancyBySection_->getTH1()->SetMaximum(1.6);
+  me_elinkOccupancyBySection_->getTH1()->SetMaximum(occMax);
 
   // 1 bin per subtype, <occupancy> with across-event RMS error bars
   me_elinkOccupancyBySubType_ = ibooker.bookProfile("eLinkOccupancyBySubType",
@@ -255,21 +274,27 @@ void Phase2ITValidateELink::bookHistograms(DQMStore::IBooker& ibooker, edm::Run 
                                                     0.,
                                                     0.);
   me_elinkOccupancyBySubType_->getTH1()->SetMinimum(0);
-  me_elinkOccupancyBySubType_->getTH1()->SetMaximum(1.6);
+  me_elinkOccupancyBySubType_->getTH1()->SetMaximum(occMax);
 
   me_elinkOccupancyVsSection_ = ibooker.book2D("eLinkOccupancyVsSection",
                                                "Full Spectrum ELink Occupancy;Section;Occupancy",
                                                nSections_,
                                                -0.5,
                                                nSections_ - 0.5,
-                                               80,
-                                               0.,
-                                               1.6);
+                                               occBins,
+                                               occMin,
+                                               occMax);
   me_elinkOccupancyVsSection_->getTH1()->SetStats(false);
   me_elinkOccupancyVsSection_->getTH1()->SetOption("COLZ");
 
-  me_elinkOccupancyVsSubType_ = ibooker.book2D(
-      "eLinkOccupancyVsSubType", "Full Spectrum ELink Occupancy;SubType;Occupancy", nSub, -0.5, nSub - 0.5, 80, 0., 1.6);
+  me_elinkOccupancyVsSubType_ = ibooker.book2D("eLinkOccupancyVsSubType",
+                                               "Full Spectrum ELink Occupancy;SubType;Occupancy",
+                                               nSub,
+                                               -0.5,
+                                               nSub - 0.5,
+                                               occBins,
+                                               occMin,
+                                               occMax);
   me_elinkOccupancyVsSubType_->getTH1()->SetStats(false);
   me_elinkOccupancyVsSubType_->getTH1()->SetOption("COLZ");
 
@@ -303,7 +328,7 @@ void Phase2ITValidateELink::bookHistograms(DQMStore::IBooker& ibooker, edm::Run 
     me->getTH1()->SetStats(false);
     me->getTH1()->SetOption("COLZ");
     me->getTH1()->SetMinimum(0);
-    me->getTH1()->SetMaximum(1.6);
+    me->getTH1()->SetMaximum(occMax);
     for (int r = 0; r < static_cast<int>(quadrantVals_.size()); ++r)
       me->setBinLabel(r + 1, "Q" + std::to_string(quadrantVals_[r]), 2);
 
@@ -313,55 +338,35 @@ void Phase2ITValidateELink::bookHistograms(DQMStore::IBooker& ibooker, edm::Run 
 
 void Phase2ITValidateELink::bookSectionHistos(DQMStore::IBooker& ibooker) {
   using Section = TrackerDetToDTCELinkCablingMap::Section;
+  const edm::ParameterSet ps = config_.getParameter<edm::ParameterSet>("eLinkOccupancyPerSection");
   mes_elinkOccupancyPerSection_.assign(nSections_, nullptr);
   sectionLabels_.assign(nSections_, "");
   int idx = 0;
   for (int L = 1; L <= 4; ++L) {
-    mes_elinkOccupancyPerSection_[idx] = ibooker.book1D(
-        ("eLinkOccupancyPerSection_TBPX_L" + std::to_string(L)).c_str(),
-        ("Full Spectrum ELink Occupancy, TBPX_L" + std::to_string(L) + ";Occupancy;Per-event ELink entries").c_str(),
-        80,
-        0.,
-        1.6);
     sectionLabels_[idx] = "TBPX_L" + std::to_string(L);
+    mes_elinkOccupancyPerSection_[idx] = book1DPerLabel(ps, ibooker, sectionLabels_[idx]);
     sectionToIndex_[{static_cast<int>(Section::TBPX), L}] = idx++;
   }
 
   for (int R = 1; R <= 4; ++R) {
-    mes_elinkOccupancyPerSection_[idx] = ibooker.book1D(
-        ("eLinkOccupancyPerSection_TFPX_R" + std::to_string(R)).c_str(),
-        ("Full Spectrum ELink Occupancy, TFPX_R" + std::to_string(R) + ";Occupancy;Per-event ELink entries").c_str(),
-        80,
-        0.,
-        1.6);
     sectionLabels_[idx] = "TFPX_R" + std::to_string(R);
+    mes_elinkOccupancyPerSection_[idx] = book1DPerLabel(ps, ibooker, sectionLabels_[idx]);
     sectionToIndex_[{static_cast<int>(Section::TFPX), R}] = idx++;
   }
 
   for (int R = 1; R <= 5; ++R) {
-    mes_elinkOccupancyPerSection_[idx] = ibooker.book1D(
-        ("eLinkOccupancyPerSection_TEPX_R" + std::to_string(R)).c_str(),
-        ("Full Spectrum ELink Occupancy, TEPX_R" + std::to_string(R) + ";Occupancy;Per-event ELink entries").c_str(),
-        80,
-        0.,
-        1.6);
     sectionLabels_[idx] = "TEPX_R" + std::to_string(R);
+    mes_elinkOccupancyPerSection_[idx] = book1DPerLabel(ps, ibooker, sectionLabels_[idx]);
     sectionToIndex_[{static_cast<int>(Section::TEPX), R}] = idx++;
   }
 }
 
 void Phase2ITValidateELink::bookSubTypeHistos(DQMStore::IBooker& ibooker) {
   edm::LogInfo("Phase2ITValidateELink") << "subtypes found: " << subTypeVals_.size();
+  const edm::ParameterSet ps = config_.getParameter<edm::ParameterSet>("eLinkOccupancyPerSubType");
   mes_elinkOccupancyPerSubType_.assign(subTypeVals_.size(), nullptr);
   for (size_t i = 0; i < subTypeVals_.size(); ++i) {
-    mes_elinkOccupancyPerSubType_[i] =
-        ibooker.book1D(("eLinkOccupancyPerSubType_" + std::to_string(subTypeVals_[i])).c_str(),
-                       ("Full Spectrum ELink Occupancy, SubType " + std::to_string(subTypeVals_[i]) +
-                        ";Occupancy;Per-event ELink entries")
-                           .c_str(),
-                       80,
-                       0.,
-                       1.6);
+    mes_elinkOccupancyPerSubType_[i] = book1DPerLabel(ps, ibooker, std::to_string(subTypeVals_[i]));
     subTypeToIndex_[subTypeVals_[i]] = i;
   }
 }
@@ -406,7 +411,8 @@ void Phase2ITValidateELink::analyze(const edm::Event& iEvent, const edm::EventSe
 
       const double elinkBitsPerEvent = (ne > 0) ? elinkBits / ne : elinkBits;
       const double occupancy = ((elinkBitsPerEvent * trigger_rate_) / (elink_bandwidth_)) * sectionScale;
-      me_elinkOccupancy_->Fill(occupancy);
+      if (me_elinkOccupancy_)
+        me_elinkOccupancy_->Fill(occupancy);
 
       if (modIt != moduleToIndex_.end())
         me_elinkOccupancyMap_->Fill(modIt->second, elinkIdx, occupancy);
@@ -421,13 +427,15 @@ void Phase2ITValidateELink::analyze(const edm::Event& iEvent, const edm::EventSe
       }
 
       if (secIt != sectionToIndex_.end()) {
-        mes_elinkOccupancyPerSection_[secIt->second]->Fill(occupancy);
+        if (auto* me = mes_elinkOccupancyPerSection_[secIt->second])
+          me->Fill(occupancy);
         me_elinkOccupancyBySection_->Fill(secIt->second, occupancy);
         me_elinkOccupancyVsSection_->Fill(secIt->second, occupancy);
       }
 
       if (subIt != subTypeToIndex_.end()) {
-        mes_elinkOccupancyPerSubType_[subIt->second]->Fill(occupancy);
+        if (auto* me = mes_elinkOccupancyPerSubType_[subIt->second])
+          me->Fill(occupancy);
         me_elinkOccupancyBySubType_->Fill(subIt->second, occupancy);
         me_elinkOccupancyVsSubType_->Fill(subIt->second, occupancy);
       }
@@ -444,6 +452,33 @@ void Phase2ITValidateELink::fillDescriptions(edm::ConfigurationDescriptions& des
   desc.addUntracked<double>("trigger_rate", 750.0e3);
   desc.addUntracked<double>("elink_bandwidth", 1.28e9);
   desc.addUntracked<std::string>("folder", "InnerTrackerV/ELink");
+  phase2tkutil::add1DDesc(desc,
+                          "eLinkOccupancy",
+                          "eLinkOccupancy",
+                          "Full Spectrum ELink Occupancy",
+                          "Occupancy",
+                          "ELink entries per stream group",
+                          80,
+                          0.,
+                          1.6);
+  phase2tkutil::add1DDesc(desc,
+                          "eLinkOccupancyPerSection",
+                          "eLinkOccupancyPerSection",
+                          "Full Spectrum ELink Occupancy, {}",
+                          "Occupancy",
+                          "Per-event ELink entries",
+                          80,
+                          0.,
+                          1.6);
+  phase2tkutil::add1DDesc(desc,
+                          "eLinkOccupancyPerSubType",
+                          "eLinkOccupancyPerSubType",
+                          "Full Spectrum ELink Occupancy, SubType {}",
+                          "Occupancy",
+                          "Per-event ELink entries",
+                          80,
+                          0.,
+                          1.6);
   descriptions.add("Phase2ITValidateELink", desc);
 }
 
