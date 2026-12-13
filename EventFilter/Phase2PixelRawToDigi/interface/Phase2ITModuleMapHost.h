@@ -1,0 +1,9 @@
+#ifndef EventFilter_Phase2PixelRawToDigi_interface_Phase2ITModuleMapHost_h
+#define EventFilter_Phase2PixelRawToDigi_interface_Phase2ITModuleMapHost_h
+
+#include "DataFormats/Portable/interface/PortableHostCollection.h"
+#include "EventFilter/Phase2PixelRawToDigi/interface/Phase2ITModuleMapSoA.h"
+
+using Phase2ITModuleMapHost = PortableHostCollection<Phase2ITModuleMapSoA>;
+
+#endif  // EventFilter_Phase2PixelRawToDigi_interface_Phase2ITModuleMapHost_h
