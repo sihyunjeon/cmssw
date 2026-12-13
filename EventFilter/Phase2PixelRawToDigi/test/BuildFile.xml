@@ -1,0 +1,14 @@
+<library file="Phase2ITDigiCompare.cc,Phase2ITRawCorruptor.cc" name="EventFilterPhase2PixelRawToDigiTestPlugins">
+  <use name="CondFormats/DataRecord"/>
+  <use name="CondFormats/SiPhase2TrackerObjects"/>
+  <use name="DataFormats/Common"/>
+  <use name="DataFormats/FEDRawData"/>
+  <use name="DataFormats/SiPixelDigi"/>
+  <use name="DataFormats/SiPixelDigiSoA"/>
+  <use name="EventFilter/Phase2PixelRawToDigi"/>
+  <use name="FWCore/Framework"/>
+  <use name="FWCore/MessageLogger"/>
+  <use name="FWCore/ParameterSet"/>
+  <use name="FWCore/Utilities"/>
+  <flags EDM_PLUGIN="1"/>
+</library>
