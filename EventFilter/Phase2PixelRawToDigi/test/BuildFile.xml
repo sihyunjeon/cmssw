@@ -1,8 +1,9 @@
-<library file="Phase2ITDigiCompare.cc,Phase2ITRawCorruptor.cc" name="EventFilterPhase2PixelRawToDigiTestPlugins">
+<library file="Phase2ITDigiCompare.cc,Phase2ITDigiPattern.cc,Phase2ITRawCorruptor.cc" name="EventFilterPhase2PixelRawToDigiTestPlugins">
   <use name="CondFormats/DataRecord"/>
   <use name="CondFormats/SiPhase2TrackerObjects"/>
   <use name="DataFormats/Common"/>
   <use name="DataFormats/FEDRawData"/>
+  <use name="DataFormats/Phase2TrackerDigi"/>
   <use name="DataFormats/SiPixelDigi"/>
   <use name="DataFormats/SiPixelDigiSoA"/>
   <use name="EventFilter/Phase2PixelRawToDigi"/>

@@ -1,7 +1,6 @@
 #!/bin/bash
-# Sets up a CMSSW area with the Alpaka IT unpacker and its GPU test scripts, and builds it. Needs access to GitHub,
-# /cvmfs/cms.cern.ch and /cvmfs/cms-ib.cern.ch: the release is the integration build that the unpacker's PR is based on.
-# The releases up to CMSSW_20_1_0_pre6 are too old for it.
+# Sets up a CMSSW area with the Alpaka IT unpacker and its GPU test scripts, and builds it. Needs access to GitHub and
+# /cvmfs/cms.cern.ch. The releases before CMSSW_20_1_0_pre7 are too old for it.
 #
 #   ./Phase2ITUnpackSetup.sh                  the area in the current directory
 #   ./Phase2ITUnpackSetup.sh /path/to/dir     the area in that directory
@@ -9,7 +8,7 @@
 #   JOBS=16 ./Phase2ITUnpackSetup.sh          build jobs, default the number of cores
 set -u
 
-RELEASE=${RELEASE:-CMSSW_20_1_X_2026-12-10-1100}
+RELEASE=${RELEASE:-CMSSW_20_1_0_pre7}
 REPO=${REPO:-https://github.com/sihyunjeon/cmssw.git}
 BRANCH=it_alpaka_unpacker_gputest
 PACKAGES="DataFormats/Phase2TrackerDigi EventFilter/Phase2PixelRawToDigi"
@@ -21,7 +20,7 @@ TEST=EventFilter/Phase2PixelRawToDigi/test
 case $JOBS in '' | *[!0-9]* | 0) echo "JOBS must be a positive number"; exit 1 ;; esac
 [ -f /cvmfs/cms.cern.ch/cmsset_default.sh ] || { echo "no /cvmfs/cms.cern.ch: CMSSW comes from CVMFS"; exit 1; }
 ls -d /cvmfs/cms-ib.cern.ch/sw/*/*/$SCRAM_ARCH/cms/cmssw/$RELEASE /cvmfs/cms.cern.ch/$SCRAM_ARCH/cms/cmssw/$RELEASE \
-  2> /dev/null | grep -q . || { echo "no $RELEASE for $SCRAM_ARCH: is /cvmfs/cms-ib.cern.ch mounted here?"; exit 1; }
+  2> /dev/null | grep -q . || { echo "no $RELEASE for $SCRAM_ARCH: is /cvmfs/cms.cern.ch up to date here?"; exit 1; }
 
 set +u
 source /cvmfs/cms.cern.ch/cmsset_default.sh
